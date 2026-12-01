@@ -1,0 +1,6 @@
+{
+  "name": "Everybody Up 2",
+  "description": "Interactive English learning application for Everybody Up Level 2, covering Welcome, Units 1-8, Check Ups 1-4, Phonics, Projects, and YLE Practice.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
