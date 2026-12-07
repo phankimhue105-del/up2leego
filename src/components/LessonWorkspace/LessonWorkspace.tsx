@@ -43,6 +43,7 @@ interface LessonWorkspaceProps {
   onSelectStep: (step: LessonStep) => void;
   onSelectLesson: (lessonId: string) => void;
   onMarkVocabReviewed: (vocabId: string) => void;
+  onMarkPatternDone: (interactionId: string) => void;
   onSavePracticeResult: (score: number, total: number) => void;
   onMarkSpeakingDone: (promptId: string) => void;
   onOpenMap: () => void;
@@ -82,6 +83,7 @@ export const LessonWorkspace: React.FC<LessonWorkspaceProps> = ({
   onSelectStep,
   onSelectLesson,
   onMarkVocabReviewed,
+  onMarkPatternDone,
   onSavePracticeResult,
   onMarkSpeakingDone,
   onOpenMap,
@@ -91,6 +93,7 @@ export const LessonWorkspace: React.FC<LessonWorkspaceProps> = ({
   const currentRecord = lessonProgress[lesson.id];
   const isLessonCompleted = currentRecord?.completed ?? false;
   const reviewedVocabIds = currentRecord?.reviewedVocabIds ?? [];
+  const patternInteractedIds = currentRecord?.patternInteractedIds ?? [];
   const speakingPracticedIds = currentRecord?.speakingPracticedIds ?? [];
   const bestPracticeScore = currentRecord?.practiceScore;
 
@@ -303,7 +306,13 @@ export const LessonWorkspace: React.FC<LessonWorkspaceProps> = ({
             />
           )}
 
-          {currentStep === 'pattern' && <ModelPatternModule lesson={lesson} />}
+          {currentStep === 'pattern' && (
+            <ModelPatternModule
+              lesson={lesson}
+              interactedIds={patternInteractedIds}
+              onMarkInteracted={onMarkPatternDone}
+            />
+          )}
 
           {currentStep === 'practice' && (
             <PracticeModule
