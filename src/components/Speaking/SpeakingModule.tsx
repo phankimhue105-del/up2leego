@@ -10,23 +10,12 @@ import {
   Volume2,
 } from 'lucide-react';
 import {
-  getLessonPatternData,
+  buildSpeakingPrompts,
   toSpokenText,
 } from '../../data/patterns/patternCatalog';
-import { getLessonVocabulary } from '../../data/vocabulary/vocabularyCatalog';
 import { audioService } from '../../services/audioService/audioService';
-import { LessonNode, VocabularyItem } from '../../types/curriculum';
+import { LessonNode } from '../../types/curriculum';
 import { VocabularyIllustration } from '../Vocabulary/VocabularyIllustration';
-
-interface SpeakingPrompt {
-  id: string;
-  mode: 'repeat' | 'substitution' | 'picture' | 'qa';
-  modeLabel: string;
-  cue?: string;
-  targetText: string;
-  partnerQuestion?: string;
-  visualItem?: VocabularyItem;
-}
 
 interface SpeakingModuleProps {
   lesson: LessonNode;
@@ -55,182 +44,67 @@ interface SpeechRecognitionEventLike {
   };
 }
 
+const CONTRACTION_EXPANSIONS: [RegExp, string][] = [
+  [/\bi['’]m\b/g, 'i am'],
+  [/\bhe['’]s\b/g, 'he is'],
+  [/\bshe['’]s\b/g, 'she is'],
+  [/\bit['’]s\b/g, 'it is'],
+  [/\bwe['’]re\b/g, 'we are'],
+  [/\bthey['’]re\b/g, 'they are'],
+  [/\bwhat['’]s\b/g, 'what is'],
+  [/\bwhere['’]s\b/g, 'where is'],
+  [/\bthere['’]s\b/g, 'there is'],
+  [/\blet['’]s\b/g, 'let us'],
+  [/\bisn['’]t\b/g, 'is not'],
+  [/\baren['’]t\b/g, 'are not'],
+  [/\bdon['’]t\b/g, 'do not'],
+  [/\bdoesn['’]t\b/g, 'does not'],
+  [/\bo['’]clock\b/g, 'o clock'],
+  [/\bgood-?bye\b/g, 'goodbye'],
+  [/\bp\.e\.?\b/g, 'pe'],
+];
+
+function stripPhonicsPrefix(text: string): string {
+  return text.replace(/^[a-z]{1,2}\s*[-–—]\s*/i, '');
+}
+
 function normalizeWords(text: string): string[] {
-  return text
-    .toLowerCase()
+  let normalized = stripPhonicsPrefix(text.trim()).toLowerCase();
+  for (const [pattern, replacement] of CONTRACTION_EXPANSIONS) {
+    normalized = normalized.replace(pattern, replacement);
+  }
+  return normalized
     .replace(/[^a-z0-9\s]/g, ' ')
     .split(/\s+/)
     .filter(Boolean);
+}
+
+function longestCommonSubsequenceLength(a: string[], b: string[]): number {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0 || n === 0) return 0;
+  const dp: number[] = Array(n + 1).fill(0);
+  for (let i = 1; i <= m; i += 1) {
+    let prev = 0;
+    for (let j = 1; j <= n; j += 1) {
+      const temp = dp[j];
+      if (a[i - 1] === b[j - 1]) {
+        dp[j] = prev + 1;
+      } else {
+        dp[j] = Math.max(dp[j], dp[j - 1]);
+      }
+      prev = temp;
+    }
+  }
+  return dp[n];
 }
 
 function computeSimilarity(expected: string, spoken: string): number {
   const expWords = normalizeWords(expected);
   const spkWords = normalizeWords(spoken);
   if (expWords.length === 0 || spkWords.length === 0) return 0;
-
-  let matches = 0;
-  for (const w of expWords) {
-    if (spkWords.includes(w)) matches += 1;
-  }
-  return matches / expWords.length;
-}
-
-function buildSpeakingPrompts(lesson: LessonNode): SpeakingPrompt[] {
-  const vocab = getLessonVocabulary(lesson);
-  const patterns = getLessonPatternData(lesson);
-  const prompts: SpeakingPrompt[] = [];
-
-  if (lesson.kind === 'story' && lesson.conversation) {
-    lesson.conversation.forEach((line, idx) => {
-      const prevLine = idx > 0 ? lesson.conversation?.[idx - 1] : undefined;
-      prompts.push({
-        id: `${lesson.id}-spk-story-${idx}`,
-        mode: idx % 2 === 1 ? 'qa' : 'repeat',
-        modeLabel: idx % 2 === 1 ? 'Short Dialogue Practice' : 'Listen & Repeat',
-        cue:
-          idx % 2 === 1 && prevLine
-            ? `Your partner says: "${prevLine}"`
-            : `Story: ${lesson.storyTitle}`,
-        partnerQuestion: idx % 2 === 1 ? prevLine : undefined,
-        targetText: line,
-        visualItem: vocab[idx] || vocab[0],
-      });
-    });
-    return prompts;
-  }
-
-  // Check Ups focus on phonics words and review sentences rather than generic headings
-  if (lesson.kind === 'checkup') {
-    if (vocab[0]) {
-      prompts.push({
-        id: `${lesson.id}-spk-rep-1`,
-        mode: 'repeat',
-        modeLabel: 'Listen & Repeat (Phonics)',
-        cue: 'Listen carefully and say the phonics sound and word aloud.',
-        targetText: vocab[0].example,
-        visualItem: vocab[0],
-      });
-    }
-    if (vocab[2]) {
-      prompts.push({
-        id: `${lesson.id}-spk-sub-1`,
-        mode: 'substitution',
-        modeLabel: 'Vocabulary Substitution',
-        cue: `Say this phonics word aloud: ${vocab[2].word}.`,
-        targetText: vocab[2].example,
-        visualItem: vocab[2],
-      });
-    }
-    if (vocab[4]) {
-      prompts.push({
-        id: `${lesson.id}-spk-pic-1`,
-        mode: 'picture',
-        modeLabel: 'Sentence Production',
-        cue: 'Look at the picture and say the word aloud!',
-        targetText: vocab[4].word,
-        visualItem: vocab[4],
-      });
-    }
-    if (vocab[vocab.length - 1]) {
-      const lastItem = vocab[vocab.length - 1];
-      prompts.push({
-        id: `${lesson.id}-spk-qa`,
-        mode: 'qa',
-        modeLabel: 'Question & Answer',
-        cue: 'Listen to the question, then say the phonics word aloud:',
-        partnerQuestion: 'What is the phonics word?',
-        targetText: lastItem.word,
-        visualItem: lastItem,
-      });
-    }
-    return prompts.slice(0, 4);
-  }
-
-  const firstVariant = patterns.variants?.[0];
-  const primaryBuilt =
-    firstVariant && vocab[0] ? firstVariant.buildSentence(vocab[0].word) : null;
-
-  // 1. Listen & Repeat (clean single sentence, no slash ambiguity)
-  const repeatText =
-    primaryBuilt?.answer ||
-    (patterns.lines[0] && !patterns.lines[0].fullText.includes('/')
-      ? patterns.lines[0].fullText
-      : vocab[0]?.example);
-
-  if (repeatText) {
-    prompts.push({
-      id: `${lesson.id}-spk-rep-1`,
-      mode: 'repeat',
-      modeLabel: 'Listen & Repeat',
-      cue: 'Listen carefully and say the sentence aloud.',
-      targetText: repeatText,
-      visualItem: vocab[0],
-    });
-  }
-
-  // 2. Vocabulary Substitution using the current lesson's pattern + second word
-  if (vocab[1]) {
-    const subBuilt = firstVariant
-      ? firstVariant.buildSentence(vocab[1].word)
-      : null;
-    prompts.push({
-      id: `${lesson.id}-spk-sub-1`,
-      mode: 'substitution',
-      modeLabel: 'Vocabulary Substitution',
-      cue: `Swap in "${vocab[1].word}" to say a new sentence:`,
-      targetText: subBuilt?.answer || vocab[1].example,
-      visualItem: vocab[1],
-    });
-  }
-
-  // 3. Sentence Production (picture cue before revealing text)
-  const picWord = vocab[2] || vocab[0];
-  if (picWord) {
-    prompts.push({
-      id: `${lesson.id}-spk-pic-1`,
-      mode: 'picture',
-      modeLabel: 'Sentence Production',
-      cue: `Look at the picture (${picWord.word}) and make your own sentence!`,
-      targetText: picWord.example,
-      visualItem: picWord,
-    });
-  }
-
-  // 4. Question & Answer / Short Dialogue Practice
-  const qaVariant = patterns.variants?.find(
-    (v) => vocab[0] && Boolean(v.buildSentence(vocab[0].word).question)
-  );
-  const qaTargetWord = vocab[3] || vocab[1] || vocab[0];
-
-  if (qaVariant && qaTargetWord) {
-    const builtQa = qaVariant.buildSentence(qaTargetWord.word);
-    if (builtQa.question) {
-      prompts.push({
-        id: `${lesson.id}-spk-qa`,
-        mode: 'qa',
-        modeLabel: 'Question & Answer',
-        cue: 'Listen to the question, then answer aloud:',
-        partnerQuestion: builtQa.question,
-        targetText: builtQa.answer,
-        visualItem: qaTargetWord,
-      });
-    }
-  } else {
-    const qIndex = patterns.lines.findIndex((l) => l.role === 'question');
-    if (qIndex !== -1 && patterns.lines[qIndex + 1]) {
-      prompts.push({
-        id: `${lesson.id}-spk-qa`,
-        mode: 'qa',
-        modeLabel: 'Question & Answer',
-        cue: 'Listen to the question, then answer aloud:',
-        partnerQuestion: patterns.lines[qIndex].fullText,
-        targetText: patterns.lines[qIndex + 1].fullText,
-        visualItem: vocab[2] || vocab[0],
-      });
-    }
-  }
-
-  return prompts.slice(0, 4);
+  const lcs = longestCommonSubsequenceLength(expWords, spkWords);
+  return lcs / expWords.length;
 }
 
 export const SpeakingModule: React.FC<SpeakingModuleProps> = ({
@@ -247,6 +121,7 @@ export const SpeakingModule: React.FC<SpeakingModuleProps> = ({
     message: string;
   } | null>(null);
   const [showSample, setShowSample] = useState<boolean>(false);
+  const [engagedPromptIds, setEngagedPromptIds] = useState<Record<string, boolean>>({});
 
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
 
@@ -276,6 +151,7 @@ export const SpeakingModule: React.FC<SpeakingModuleProps> = ({
     setTranscript('');
     setFeedback(null);
     setShowSample(false);
+    setEngagedPromptIds({});
   }, [lesson.id]);
 
   useEffect(() => {
@@ -312,6 +188,7 @@ export const SpeakingModule: React.FC<SpeakingModuleProps> = ({
     audioService.stopAll();
     setTranscript('');
     setFeedback(null);
+    setEngagedPromptIds((prev) => ({ ...prev, [current.id]: true }));
 
     try {
       const w = window as unknown as {
@@ -319,7 +196,14 @@ export const SpeakingModule: React.FC<SpeakingModuleProps> = ({
         webkitSpeechRecognition?: new () => BrowserSpeechRecognition;
       };
       const RecognitionCtor = w.SpeechRecognition || w.webkitSpeechRecognition;
-      if (!RecognitionCtor) return;
+      if (!RecognitionCtor) {
+        setFeedback({
+          status: 'info',
+          message:
+            'Speech recognition is unavailable in this browser. Listen to the model, say it aloud, and tap "I Said It!".',
+        });
+        return;
+      }
 
       const recognition = new RecognitionCtor();
       recognition.lang = 'en-US';
@@ -330,17 +214,17 @@ export const SpeakingModule: React.FC<SpeakingModuleProps> = ({
         const spoken = event.results?.[0]?.[0]?.transcript || '';
         setTranscript(spoken);
         const sim = computeSimilarity(current.targetText, spoken);
-        if (sim >= 0.5) {
+        if (sim >= 0.6) {
           onMarkPracticed(current.id);
           setFeedback({
             status: 'good',
-            message: 'We heard your sentence clearly! Marked as practiced.',
+            message: 'We heard your sentence clearly in the right order! Marked as practiced.',
           });
         } else {
           setFeedback({
             status: 'retry',
             message:
-              'Good try! Listen to the model again, or tap "I Said It!" after practicing aloud.',
+              'Good try! Check the word order, listen to the model again, or tap "I Said It!" after practicing aloud.',
           });
         }
       };
@@ -397,7 +281,21 @@ export const SpeakingModule: React.FC<SpeakingModuleProps> = ({
     }
   };
 
+  const markCurrentEngaged = () => {
+    setEngagedPromptIds((prev) => ({ ...prev, [current.id]: true }));
+  };
+
   const handleSelfCheck = () => {
+    if (isCurrentPracticed) return;
+    if (!engagedPromptIds[current.id]) {
+      setFeedback({
+        status: 'info',
+        message: hasSpeechRecognition
+          ? 'Listen to the model (Hear Model / Slow) or try Tap & Speak first, then tap "I Said It!".'
+          : 'Listen to the model (Hear Model / Slow) first, say it aloud, then tap "I Said It!".',
+      });
+      return;
+    }
     onMarkPracticed(current.id);
     setFeedback({
       status: 'good',
@@ -467,12 +365,13 @@ export const SpeakingModule: React.FC<SpeakingModuleProps> = ({
               <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    markCurrentEngaged();
                     audioService.play({
                       text: toSpokenText(current.partnerQuestion || ''),
                       rate: 0.92,
-                    })
-                  }
+                    });
+                  }}
                   className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-slate-800 text-xs sm:text-sm font-bold min-h-[44px]"
                 >
                   <MessageCircle className="w-4 h-4 text-[#D91B2B] shrink-0" />
@@ -489,6 +388,7 @@ export const SpeakingModule: React.FC<SpeakingModuleProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    markCurrentEngaged();
                     setShowSample(true);
                     audioService.play({
                       text: toSpokenText(current.targetText),
@@ -509,12 +409,13 @@ export const SpeakingModule: React.FC<SpeakingModuleProps> = ({
                 <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      markCurrentEngaged();
                       audioService.play({
                         text: toSpokenText(current.targetText),
                         rate: 0.92,
-                      })
-                    }
+                      });
+                    }}
                     className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[#D91B2B] text-xs sm:text-sm font-bold min-h-[44px]"
                   >
                     <Volume2 className="w-4 h-4" />
@@ -522,12 +423,13 @@ export const SpeakingModule: React.FC<SpeakingModuleProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      markCurrentEngaged();
                       audioService.play({
                         text: toSpokenText(current.targetText),
                         rate: 0.65,
-                      })
-                    }
+                      });
+                    }}
                     className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white border border-slate-200 hover:border-slate-300 text-slate-700 text-xs sm:text-sm font-bold min-h-[44px]"
                   >
                     <RotateCcw className="w-4 h-4" />
@@ -592,7 +494,7 @@ export const SpeakingModule: React.FC<SpeakingModuleProps> = ({
 
           {!hasSpeechRecognition && (
             <p className="text-center text-xs sm:text-sm font-medium text-slate-500">
-              Listen to the model, say the sentence aloud, and tap "I Said It!" when you finish.
+              Speech recognition is not supported in this browser. Listen to the model, say the sentence aloud, and tap "I Said It!" when you finish.
             </p>
           )}
         </div>
