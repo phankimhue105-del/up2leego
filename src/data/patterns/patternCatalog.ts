@@ -1,4 +1,4 @@
-import { LessonNode } from '../../types/curriculum';
+import { LessonNode, VocabularyItem } from '../../types/curriculum';
 import { getLessonVocabulary } from '../vocabulary/vocabularyCatalog';
 
 export interface PatternSegment {
@@ -43,24 +43,54 @@ function withArticle(word: string): string {
   return `a ${word}`;
 }
 
+const VERB_ING_MAP: Record<string, string> = {
+  read: 'reading',
+  write: 'writing',
+  draw: 'drawing',
+  talk: 'talking',
+  sing: 'singing',
+  dance: 'dancing',
+  eat: 'eating',
+  drink: 'drinking',
+  sleep: 'sleeping',
+  play: 'playing',
+  'play the guitar': 'playing the guitar',
+  'listen to music': 'listening to music',
+  'watch TV': 'watching TV',
+  'do homework': 'doing homework',
+};
+
+const ROUTINE_3RD_PERSON_MAP: Record<string, string> = {
+  'wake up': 'wakes up',
+  'go to school': 'goes to school',
+  'come home': 'comes home',
+  'go to bed': 'goes to bed',
+};
+
 function toIng(verb: string): string {
-  const map: Record<string, string> = {
-    read: 'reading',
-    write: 'writing',
-    draw: 'drawing',
-    talk: 'talking',
-    sing: 'singing',
-    dance: 'dancing',
-    eat: 'eating',
-    drink: 'drinking',
-    sleep: 'sleeping',
-    play: 'playing',
-    'play the guitar': 'playing the guitar',
-    'listen to music': 'listening to music',
-    'watch TV': 'watching TV',
-    'do homework': 'doing homework',
-  };
-  return map[verb] || `${verb}ing`;
+  return VERB_ING_MAP[verb] || `${verb}ing`;
+}
+
+function expandVocabTokens(vocabWords: string[]): string[] {
+  const expanded = new Set<string>();
+  for (const w of vocabWords) {
+    if (w.length < 2) continue;
+    expanded.add(w);
+    if (!w.includes(' ') || ['police officer', 'bus driver', 'soccer player'].includes(w)) {
+      if (w.endsWith('ch') || w.endsWith('sh') || w.endsWith('x') || w.endsWith('s')) {
+        expanded.add(`${w}es`);
+      } else if (!w.endsWith('s') && !['P.E.', 'TV'].includes(w)) {
+        expanded.add(`${w}s`);
+      }
+    }
+    if (VERB_ING_MAP[w]) {
+      expanded.add(VERB_ING_MAP[w]);
+    }
+    if (ROUTINE_3RD_PERSON_MAP[w]) {
+      expanded.add(ROUTINE_3RD_PERSON_MAP[w]);
+    }
+  }
+  return Array.from(expanded);
 }
 
 /**
@@ -90,43 +120,92 @@ export function toSpokenText(text: string): string {
 
 const GRAMMAR_TOKENS = [
   "I'm not",
+  "I'm wearing",
   "I'm",
+  "It's",
+  "He's wearing",
+  "She's wearing",
+  "He's from",
+  "She's from",
   "He's",
   "She's",
   "He isn't",
   "She isn't",
   "he/she isn't",
+  "He can",
+  "She can",
+  "He wants",
+  "She wants",
+  "He doesn't want",
+  "She doesn't want",
+  "He has",
+  "She has",
+  "He doesn't have",
+  "She doesn't have",
+  "I want",
+  "I don't want",
+  "I have",
+  "I don't have",
+  "We're wearing",
   "They're",
   "They aren't",
+  "We aren't",
   "We're",
   "We/They aren't",
   'Are you',
   'Is he/she',
+  'Is he wearing',
+  'Is she wearing',
   'Is he',
   'Is she',
   'Are they',
   'What day is it',
+  'What can he',
+  'What can she',
   'What can',
+  "Where's he from",
+  "Where's she from",
+  "Where's the",
   "Where's",
   'What do you want',
+  'What does he want',
+  'What does she want',
   'What does he/she want',
   'Do you have',
+  'Does he have',
+  'Does she have',
   'Does he/she have',
   'Do you like',
+  "What's he wearing",
+  "What's she wearing",
   "What's he/she wearing",
   'What are you wearing',
   'What are you doing',
+  "What's he doing",
+  "What's she doing",
   "What's he/she doing",
+  'What are we doing',
+  'What are they doing',
   'What are we/they doing',
+  "There's one",
   "There's",
+  "There aren't any",
+  'There are two',
   'There are',
   'Is there',
+  'Are there two',
   'Are there',
   'How many',
   'What time is it',
   'When do you',
+  'When does he',
+  'When does she',
   'When does he/she',
+  "What's his favorite",
+  "What's her favorite",
   "What's his/her favorite",
+  'His favorite subject is',
+  'Her favorite subject is',
   'His/Her favorite',
   'goes to',
   "Where's he/she from",
@@ -146,6 +225,10 @@ const GRAMMAR_TOKENS = [
   "No, they aren't.",
   'Yes, I do.',
   "No, I don't.",
+  'Yes, he does.',
+  "No, he doesn't.",
+  'Yes, she does.',
+  "No, she doesn't.",
   'Yes, he/she does.',
   "No, he/she doesn't.",
   'Yes, there is.',
@@ -158,11 +241,10 @@ export function highlightSentence(
   sentence: string,
   vocabWords: string[]
 ): PatternSegment[] {
+  const expandedVocab = expandVocabTokens(vocabWords);
   const tokens = [
     ...GRAMMAR_TOKENS.map((t) => ({ text: t, type: 'grammar' as const })),
-    ...vocabWords
-      .filter((w) => w.length >= 2)
-      .map((w) => ({ text: w, type: 'vocab' as const })),
+    ...expandedVocab.map((w) => ({ text: w, type: 'vocab' as const })),
   ].sort((a, b) => b.text.length - a.text.length);
 
   const segments: PatternSegment[] = [];
@@ -774,7 +856,9 @@ const LESSON_PATTERN_CONFIG: Record<
         buildSentence: (w) => ({
           question: 'How many pencils are there?',
           answer:
-            w === '1'
+            w === '0'
+              ? "There aren't any pencils."
+              : w === '1'
               ? "There's 1 pencil."
               : `There are ${w} pencils.`,
         }),
@@ -882,7 +966,9 @@ const LESSON_PATTERN_CONFIG: Record<
         label: 'His favorite...',
         buildSentence: (w) => ({
           question: "What's his favorite subject?",
-          answer: `His favorite subject is ${w}.`,
+          answer: w.endsWith('.')
+            ? `His favorite subject is ${w}`
+            : `His favorite subject is ${w}.`,
         }),
       },
       {
@@ -890,7 +976,9 @@ const LESSON_PATTERN_CONFIG: Record<
         label: 'Her favorite...',
         buildSentence: (w) => ({
           question: "What's her favorite subject?",
-          answer: `Her favorite subject is ${w}.`,
+          answer: w.endsWith('.')
+            ? `Her favorite subject is ${w}`
+            : `Her favorite subject is ${w}.`,
         }),
       },
     ],
@@ -1080,4 +1168,174 @@ export function getLessonPatternData(lesson: LessonNode): LessonPatternData {
     lines,
     variants: config?.variants,
   };
+}
+
+export function getRequiredPatternCount(lesson: LessonNode): number {
+  const data = getLessonPatternData(lesson);
+  if (data.lines.length === 0) return 0;
+  if (lesson.kind === 'story') return data.lines.length;
+  return Math.min(data.lines.length, 3);
+}
+
+export interface SpeakingPrompt {
+  id: string;
+  mode: 'repeat' | 'substitution' | 'picture' | 'qa';
+  modeLabel: string;
+  cue?: string;
+  targetText: string;
+  partnerQuestion?: string;
+  visualItem?: VocabularyItem;
+}
+
+export function buildSpeakingPrompts(lesson: LessonNode): SpeakingPrompt[] {
+  const vocab = getLessonVocabulary(lesson);
+  const patterns = getLessonPatternData(lesson);
+  const prompts: SpeakingPrompt[] = [];
+
+  if (lesson.kind === 'story' && lesson.conversation) {
+    lesson.conversation.forEach((line, idx) => {
+      const prevLine = idx > 0 ? lesson.conversation?.[idx - 1] : undefined;
+      prompts.push({
+        id: `${lesson.id}-spk-story-${idx}`,
+        mode: idx % 2 === 1 ? 'qa' : 'repeat',
+        modeLabel: idx % 2 === 1 ? 'Short Dialogue Practice' : 'Listen & Repeat',
+        cue:
+          idx % 2 === 1 && prevLine
+            ? `Your partner says: "${prevLine}"`
+            : `Story: ${lesson.storyTitle}`,
+        partnerQuestion: idx % 2 === 1 ? prevLine : undefined,
+        targetText: line,
+        visualItem: vocab[idx] || vocab[0],
+      });
+    });
+    return prompts;
+  }
+
+  if (lesson.kind === 'checkup') {
+    if (vocab[0]) {
+      prompts.push({
+        id: `${lesson.id}-spk-rep-1`,
+        mode: 'repeat',
+        modeLabel: 'Listen & Repeat (Phonics)',
+        cue: 'Listen carefully and say the phonics sound and word aloud.',
+        targetText: vocab[0].example,
+        visualItem: vocab[0],
+      });
+    }
+    if (vocab[2]) {
+      prompts.push({
+        id: `${lesson.id}-spk-sub-1`,
+        mode: 'substitution',
+        modeLabel: 'Vocabulary Substitution',
+        cue: `Say this phonics word aloud: ${vocab[2].word}.`,
+        targetText: vocab[2].example,
+        visualItem: vocab[2],
+      });
+    }
+    if (vocab[4]) {
+      prompts.push({
+        id: `${lesson.id}-spk-pic-1`,
+        mode: 'picture',
+        modeLabel: 'Sentence Production',
+        cue: 'Look at the picture and say the word aloud!',
+        targetText: vocab[4].word,
+        visualItem: vocab[4],
+      });
+    }
+    if (vocab[vocab.length - 1]) {
+      const lastItem = vocab[vocab.length - 1];
+      prompts.push({
+        id: `${lesson.id}-spk-qa`,
+        mode: 'qa',
+        modeLabel: 'Question & Answer',
+        cue: 'Listen to the question, then say the phonics word aloud:',
+        partnerQuestion: 'What is the phonics word?',
+        targetText: lastItem.word,
+        visualItem: lastItem,
+      });
+    }
+    return prompts.slice(0, 4);
+  }
+
+  const firstVariant = patterns.variants?.[0];
+  const primaryBuilt =
+    firstVariant && vocab[0] ? firstVariant.buildSentence(vocab[0].word) : null;
+
+  const repeatText =
+    primaryBuilt?.answer ||
+    (patterns.lines[0] && !patterns.lines[0].fullText.includes('/')
+      ? patterns.lines[0].fullText
+      : vocab[0]?.example);
+
+  if (repeatText) {
+    prompts.push({
+      id: `${lesson.id}-spk-rep-1`,
+      mode: 'repeat',
+      modeLabel: 'Listen & Repeat',
+      cue: 'Listen carefully and say the sentence aloud.',
+      targetText: repeatText,
+      visualItem: vocab[0],
+    });
+  }
+
+  if (vocab[1]) {
+    const subBuilt = firstVariant
+      ? firstVariant.buildSentence(vocab[1].word)
+      : null;
+    prompts.push({
+      id: `${lesson.id}-spk-sub-1`,
+      mode: 'substitution',
+      modeLabel: 'Vocabulary Substitution',
+      cue: `Swap in "${vocab[1].word}" to say a new sentence:`,
+      targetText: subBuilt?.answer || vocab[1].example,
+      visualItem: vocab[1],
+    });
+  }
+
+  const picWord = vocab[2] || vocab[0];
+  if (picWord) {
+    prompts.push({
+      id: `${lesson.id}-spk-pic-1`,
+      mode: 'picture',
+      modeLabel: 'Sentence Production',
+      cue: `Look at the picture (${picWord.word}) and make your own sentence!`,
+      targetText: picWord.example,
+      visualItem: picWord,
+    });
+  }
+
+  const qaVariant = patterns.variants?.find(
+    (v) => vocab[0] && Boolean(v.buildSentence(vocab[0].word).question)
+  );
+  const qaTargetWord = vocab[3] || vocab[1] || vocab[0];
+
+  if (qaVariant && qaTargetWord) {
+    const builtQa = qaVariant.buildSentence(qaTargetWord.word);
+    if (builtQa.question) {
+      prompts.push({
+        id: `${lesson.id}-spk-qa`,
+        mode: 'qa',
+        modeLabel: 'Question & Answer',
+        cue: 'Listen to the question, then answer aloud:',
+        partnerQuestion: builtQa.question,
+        targetText: builtQa.answer,
+        visualItem: qaTargetWord,
+      });
+    }
+  } else {
+    const qIndex = patterns.lines.findIndex((l) => l.role === 'question');
+    if (qIndex !== -1 && patterns.lines[qIndex + 1]) {
+      prompts.push({
+        id: `${lesson.id}-spk-qa`,
+        mode: 'qa',
+        modeLabel: 'Question & Answer',
+        cue: 'Listen to the question, then answer aloud:',
+        partnerQuestion: patterns.lines[qIndex].fullText,
+        targetText: patterns.lines[qIndex + 1].fullText,
+        visualItem: vocab[2] || vocab[0],
+      });
+    }
+  }
+
+  return prompts.slice(0, 4);
 }
