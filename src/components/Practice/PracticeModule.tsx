@@ -16,6 +16,10 @@ import {
 } from '../../data/exercises/practiceCatalog';
 import { toSpokenText } from '../../data/patterns/patternCatalog';
 import { audioService } from '../../services/audioService/audioService';
+import {
+  computePracticeStars,
+  isPracticePassing,
+} from '../../services/progressService/progressService';
 import { LessonNode } from '../../types/curriculum';
 import { VocabularyIllustration } from '../Vocabulary/VocabularyIllustration';
 
@@ -149,6 +153,8 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
   // Retry & per-exercise interactive state
   const [wrongChoices, setWrongChoices] = useState<string[]>([]);
   const [hadWrongAttempt, setHadWrongAttempt] = useState<boolean>(false);
+  const [isRetrySuccess, setIsRetrySuccess] = useState<boolean>(false);
+  const [retrySolvedCount, setRetrySolvedCount] = useState<number>(0);
   const [retryBanner, setRetryBanner] = useState<string | null>(null);
   const [selectedChoice, setSelectedChoice] = useState<string | null>(null);
   const [wordOrderPicked, setWordOrderPicked] = useState<number[]>([]);
@@ -166,6 +172,8 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
     setFeedbackText('');
     setWrongChoices([]);
     setHadWrongAttempt(false);
+    setIsRetrySuccess(false);
+    setRetrySolvedCount(0);
     setRetryBanner(null);
     setSelectedChoice(null);
     setWordOrderPicked([]);
@@ -187,7 +195,10 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
     if (!current || current.type !== 'sequence') return [];
     const indexed = current.items.map((text, idx) => ({ text, origIdx: idx }));
     if (indexed.length <= 1) return indexed;
-    return [...indexed.slice(1), indexed[0]].reverse();
+    if (indexed.length === 2) return [indexed[1], indexed[0]];
+    const scrambled = [...indexed.slice(1), indexed[0]].reverse();
+    const unchanged = scrambled.every((item, idx) => item.origIdx === idx);
+    return unchanged ? [...indexed].reverse() : scrambled;
   }, [current]);
 
   // Scrambled right-column pairs for matching exercise
@@ -210,6 +221,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
     setFeedbackText('');
     setWrongChoices([]);
     setHadWrongAttempt(false);
+    setIsRetrySuccess(false);
     setRetryBanner(null);
     setSelectedChoice(null);
     setWordOrderPicked([]);
@@ -219,10 +231,10 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
   };
 
   const getExerciseAudioText = (ex: PracticeExercise): string => {
-    if ('audioText' in ex && ex.audioText) return ex.audioText;
-    if (ex.type === 'word-order') return ex.targetSentence;
-    if (ex.type === 'clock-select') return `It's ${ex.targetLabel}.`;
-    if (ex.type === 'number-count') return ex.answerSentence;
+    if (ex.type === 'listen-choose') return ex.audioText;
+    if (ex.type === 'multiple-choice' && ex.isListeningTask && ex.audioText) {
+      return ex.audioText;
+    }
     if (ex.type === 'true-false') return ex.statement;
     return '';
   };
@@ -236,9 +248,17 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
     setRetryBanner(null);
     setIsSubmitted(true);
     setIsCorrect(correct);
-    setFeedbackText(message);
+    const solvedOnRetry = correct && hadWrongAttempt;
+    setIsRetrySuccess(solvedOnRetry);
     if (correct && earnedPoint && !hadWrongAttempt) {
       setScore((s) => s + 1);
+      setFeedbackText(`First try! ${message}`);
+    } else if (solvedOnRetry) {
+      const cleanMessage = message.replace(/^Great job!\s*/i, '');
+      setRetrySolvedCount((c) => c + 1);
+      setFeedbackText(`Correct on retry (0 first-try pts): ${cleanMessage}`);
+    } else {
+      setFeedbackText(message);
     }
     if (spoken) {
       audioService.play({ text: toSpokenText(spoken) });
@@ -326,7 +346,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
       setSelectedChoice(label);
       finalizeAnswer(
         false,
-        `Actually, this is ${current.visualItem.word}.`,
+        `Actually, this picture shows "${current.visualItem.word}".`,
         current.visualItem.word,
         false
       );
@@ -349,25 +369,41 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
     setIndex(0);
     setScore(0);
     setIsFinished(false);
+    setRetrySolvedCount(0);
     resetExerciseState();
   };
 
   if (isFinished) {
-    const ratio = exercises.length > 0 ? score / exercises.length : 0;
-    const stars = ratio >= 0.8 ? 3 : ratio >= 0.5 ? 2 : 1;
+    const passed = isPracticePassing(score, exercises.length);
+    const stars = computePracticeStars(score, exercises.length);
 
     return (
-      <div className="max-w-xl mx-auto rounded-2xl border border-emerald-200 bg-emerald-50/50 p-6 sm:p-8 text-center space-y-5">
-        <div className="w-14 h-14 rounded-full bg-emerald-600 text-white flex items-center justify-center mx-auto shadow-sm">
+      <div
+        className={`max-w-xl mx-auto rounded-2xl border p-6 sm:p-8 text-center space-y-5 ${
+          passed
+            ? 'border-emerald-200 bg-emerald-50/50'
+            : 'border-amber-200 bg-amber-50/50'
+        }`}
+      >
+        <div
+          className={`w-14 h-14 rounded-full text-white flex items-center justify-center mx-auto shadow-sm ${
+            passed ? 'bg-emerald-600' : 'bg-amber-500'
+          }`}
+        >
           <Award className="w-7 h-7" />
         </div>
 
         <div>
           <h3 className="font-display text-2xl font-extrabold text-slate-900">
-            Practice Complete!
+            {passed ? 'Practice Complete!' : 'Keep Practicing!'}
           </h3>
           <p className="text-sm sm:text-base font-semibold text-slate-600 mt-1 tabular-nums">
-            You got {score} out of {exercises.length} on your first try.
+            You got {score} out of {exercises.length} on your first try
+            {retrySolvedCount > 0
+              ? ` (and ${retrySolvedCount} more on retry)`
+              : ''}
+            .
+            {!passed && ' Score at least 50% on your first try to pass and earn stars.'}
           </p>
         </div>
 
@@ -841,7 +877,7 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
                       if (ok) {
                         finalizeAnswer(
                           true,
-                          `Great job! It is ${current.visualItem.word}.`,
+                          `This picture shows "${current.visualItem.word}".`,
                           current.visualItem.word
                         );
                       } else {
@@ -1065,13 +1101,19 @@ export const PracticeModule: React.FC<PracticeModuleProps> = ({
           <div
             className={`rounded-xl px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 border ${
               isCorrect
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                ? isRetrySuccess
+                  ? 'bg-sky-50 border-sky-200 text-sky-900'
+                  : 'bg-emerald-50 border-emerald-200 text-emerald-900'
                 : 'bg-rose-50 border-rose-200 text-rose-900'
             }`}
           >
             <div className="flex items-center gap-2 text-sm sm:text-base font-bold">
               {isCorrect ? (
-                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                <CheckCircle2
+                  className={`w-5 h-5 shrink-0 ${
+                    isRetrySuccess ? 'text-sky-600' : 'text-emerald-600'
+                  }`}
+                />
               ) : (
                 <XCircle className="w-5 h-5 text-[#D91B2B] shrink-0" />
               )}
