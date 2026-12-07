@@ -24,12 +24,14 @@ export default function App() {
     goToNextStep,
     goToPrevStep,
     markVocabularyReviewed,
+    markPatternDone,
     savePracticeResult,
     markSpeakingDone,
   } = useCurriculumNavigation();
 
   const activeLessonProgress = progress.lessons[activeLesson.id];
   const visitedSteps = activeLessonProgress?.visitedSteps ?? [];
+  const completedSteps = activeLessonProgress?.completedSteps ?? [];
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F5F7FA] text-slate-900">
@@ -48,6 +50,7 @@ export default function App() {
       <LessonStepper
         currentStep={progress.currentStep}
         visitedSteps={visitedSteps}
+        completedSteps={completedSteps}
         isLessonCompleted={activeLessonProgress?.completed ?? false}
         onSelectStep={selectStep}
       />
@@ -63,6 +66,7 @@ export default function App() {
         onSelectStep={selectStep}
         onSelectLesson={(lessonId) => selectLesson(lessonId)}
         onMarkVocabReviewed={markVocabularyReviewed}
+        onMarkPatternDone={markPatternDone}
         onSavePracticeResult={savePracticeResult}
         onMarkSpeakingDone={markSpeakingDone}
         onOpenMap={() => setIsMapOpen(true)}
