@@ -8,11 +8,11 @@ import { audioService } from '../services/audioService/audioService';
 import {
   getCompletionStats,
   loadProgress,
+  markPatternInteracted,
   markSpeakingPracticed,
   markStepVisited,
   markVocabReviewed,
   recordPracticeScore,
-  toggleLessonCompletion,
 } from '../services/progressService/progressService';
 import { LessonStep, ProgressState } from '../types/curriculum';
 
@@ -144,13 +144,18 @@ export function useCurriculumNavigation() {
     selectStep(prevStep);
   }, [progress.currentStep, selectStep]);
 
-  const toggleComplete = useCallback(() => {
-    setProgress((prev) => toggleLessonCompletion(prev, activeLesson.id));
-  }, [activeLesson.id]);
-
   const markVocabularyReviewed = useCallback(
     (vocabId: string) => {
       setProgress((prev) => markVocabReviewed(prev, activeLesson.id, vocabId));
+    },
+    [activeLesson.id]
+  );
+
+  const markPatternDone = useCallback(
+    (interactionId: string) => {
+      setProgress((prev) =>
+        markPatternInteracted(prev, activeLesson.id, interactionId)
+      );
     },
     [activeLesson.id]
   );
@@ -187,8 +192,8 @@ export function useCurriculumNavigation() {
     selectStep,
     goToNextStep,
     goToPrevStep,
-    toggleComplete,
     markVocabularyReviewed,
+    markPatternDone,
     savePracticeResult,
     markSpeakingDone,
   };
