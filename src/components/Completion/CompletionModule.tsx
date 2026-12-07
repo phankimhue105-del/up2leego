@@ -11,7 +11,9 @@ import {
   RotateCcw,
   Star,
 } from 'lucide-react';
+import { buildSpeakingPrompts } from '../../data/patterns/patternCatalog';
 import { getLessonVocabulary } from '../../data/vocabulary/vocabularyCatalog';
+import { isPracticePassing } from '../../services/progressService/progressService';
 import {
   LessonNode,
   LessonProgressRecord,
@@ -41,10 +43,33 @@ export const CompletionModule: React.FC<CompletionModuleProps> = ({
   const reviewedVocab = record?.reviewedVocabIds?.length ?? 0;
   const practiceScore = record?.practiceScore;
   const practiceTotal = record?.practiceTotal;
+  const speakingTotal = buildSpeakingPrompts(lesson).length;
   const speakingCount = record?.speakingPracticedIds?.length ?? 0;
+  const completedSteps = record?.completedSteps ?? [];
+  const isVocabDone = completedSteps.includes('vocabulary');
+  const isPatternDone = completedSteps.includes('pattern');
+  const isPracticeDone = completedSteps.includes('practice');
+  const isSpeakingDone = completedSteps.includes('speaking');
   const isCompleted = record?.completed ?? false;
   const hasPractice = typeof practiceScore === 'number' && Boolean(practiceTotal);
-  const stars = isCompleted ? Math.max(record?.stars ?? 1, 1) : 0;
+  const practicePassed = isPracticePassing(practiceScore, practiceTotal);
+  const stars = record?.earnedRewards?.stars ?? record?.stars ?? 0;
+
+  const nextIncompleteStep: LessonStep = !isVocabDone
+    ? 'vocabulary'
+    : !isPatternDone
+    ? 'pattern'
+    : !isPracticeDone
+    ? 'practice'
+    : 'speaking';
+
+  const nextIncompleteLabel: Record<LessonStep, string> = {
+    vocabulary: 'Finish Vocabulary',
+    pattern: 'Finish Model Pattern',
+    practice: hasPractice && !practicePassed ? 'Retry Practice' : 'Go to Practice',
+    speaking: 'Finish Speaking',
+    completed: 'Review Lesson',
+  };
 
   return (
     <motion.div
@@ -86,7 +111,7 @@ export const CompletionModule: React.FC<CompletionModuleProps> = ({
           <p className="text-sm sm:text-base font-medium text-slate-600 mt-1">
             {isCompleted
               ? `You completed ${lesson.code} and earned your stars. Keep going!`
-              : 'Complete the Practice exercises in this lesson to earn your stars and completion badge.'}
+              : 'Finish Vocabulary, Model Pattern, Practice (50%+), and Speaking to complete this lesson.'}
           </p>
         </div>
 
@@ -107,7 +132,13 @@ export const CompletionModule: React.FC<CompletionModuleProps> = ({
 
       {/* Progress Summary Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 text-left">
-        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+        <div
+          className={`rounded-xl border p-4 ${
+            isVocabDone
+              ? 'border-emerald-200 bg-emerald-50/50'
+              : 'border-slate-200 bg-slate-50/70'
+          }`}
+        >
           <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-500">
             <BookOpen className="w-4 h-4 text-[#D91B2B]" />
             <span>Vocabulary</span>
@@ -119,7 +150,7 @@ export const CompletionModule: React.FC<CompletionModuleProps> = ({
 
         <div
           className={`rounded-xl border p-4 ${
-            hasPractice
+            practicePassed
               ? 'border-emerald-200 bg-emerald-50/50'
               : 'border-amber-200 bg-amber-50/60'
           }`}
@@ -129,17 +160,27 @@ export const CompletionModule: React.FC<CompletionModuleProps> = ({
             <span>Practice</span>
           </div>
           <div className="text-lg font-extrabold text-slate-900 mt-1 tabular-nums">
-            {hasPractice ? `${practiceScore}/${practiceTotal} correct` : 'Not finished'}
+            {hasPractice
+              ? `${practiceScore}/${practiceTotal} ${practicePassed ? 'passed' : '(need 50%+)'}`
+              : 'Not finished'}
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+        <div
+          className={`rounded-xl border p-4 ${
+            isSpeakingDone
+              ? 'border-emerald-200 bg-emerald-50/50'
+              : 'border-slate-200 bg-slate-50/70'
+          }`}
+        >
           <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-500">
             <Mic className="w-4 h-4 text-indigo-600" />
             <span>Speaking</span>
           </div>
           <div className="text-lg font-extrabold text-slate-900 mt-1 tabular-nums">
-            {speakingCount > 0 ? `${speakingCount} practiced` : 'Optional'}
+            {speakingTotal > 0
+              ? `${speakingCount}/${speakingTotal} practiced`
+              : `${speakingCount} practiced`}
           </div>
         </div>
       </div>
@@ -149,11 +190,11 @@ export const CompletionModule: React.FC<CompletionModuleProps> = ({
         {!isCompleted && (
           <button
             type="button"
-            onClick={() => onGoToStep('practice')}
+            onClick={() => onGoToStep(nextIncompleteStep)}
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#D91B2B] hover:bg-[#B91422] text-white text-sm font-bold shadow-sm min-h-[46px]"
           >
             <Puzzle className="w-4 h-4" />
-            <span>Go to Practice</span>
+            <span>{nextIncompleteLabel[nextIncompleteStep]}</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         )}
