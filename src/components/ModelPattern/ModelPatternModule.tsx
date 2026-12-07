@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CheckCircle2,
   Eye,
   EyeOff,
   HeartHandshake,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 import {
   getLessonPatternData,
+  getRequiredPatternCount,
   highlightSentence,
   PatternSegment,
   toSpokenText,
@@ -22,6 +24,8 @@ import { VocabularyIllustration } from '../Vocabulary/VocabularyIllustration';
 
 interface ModelPatternModuleProps {
   lesson: LessonNode;
+  interactedIds?: string[];
+  onMarkInteracted?: (interactionId: string) => void;
 }
 
 const HighlightedText: React.FC<{ segments: PatternSegment[] }> = ({
@@ -56,8 +60,11 @@ const HighlightedText: React.FC<{ segments: PatternSegment[] }> = ({
 
 export const ModelPatternModule: React.FC<ModelPatternModuleProps> = ({
   lesson,
+  interactedIds = [],
+  onMarkInteracted,
 }) => {
   const patternData = useMemo(() => getLessonPatternData(lesson), [lesson]);
+  const requiredCount = useMemo(() => getRequiredPatternCount(lesson), [lesson]);
   const vocabItems = useMemo(() => getLessonVocabulary(lesson), [lesson]);
   const vocabWords = useMemo(
     () => vocabItems.map((v) => v.word),
@@ -112,6 +119,7 @@ export const ModelPatternModule: React.FC<ModelPatternModuleProps> = ({
     resolveWaitRef.current?.();
     resolveWaitRef.current = null;
     setIsPlayingAll(false);
+    onMarkInteracted?.(id);
     audioService.play({
       text: toSpokenText(text),
       rate: rateRef.current,
@@ -154,6 +162,7 @@ export const ModelPatternModule: React.FC<ModelPatternModuleProps> = ({
           onStart: () => {
             if (sequenceRunIdRef.current === runId) {
               setActiveLineId(item.id);
+              onMarkInteracted?.(item.id);
             }
           },
           onEnd: done,
@@ -244,19 +253,36 @@ export const ModelPatternModule: React.FC<ModelPatternModuleProps> = ({
       </div>
 
       {/* Color Key Legend for Highlighted Language */}
-      <div className="flex flex-wrap items-center gap-4 text-xs sm:text-sm font-semibold text-slate-600">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="px-2 py-0.5 rounded bg-rose-50 text-[#D91B2B] font-extrabold">
-            Grammar Frame
+      <div className="flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm font-semibold text-slate-600">
+        <div className="flex flex-wrap items-center gap-4">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="px-2 py-0.5 rounded bg-rose-50 text-[#D91B2B] font-extrabold">
+              Grammar Frame
+            </span>
+            <span>Sentence structure</span>
           </span>
-          <span>Sentence structure</span>
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-extrabold">
-            Key Word
+          <span className="inline-flex items-center gap-1.5">
+            <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-extrabold">
+              Key Word
+            </span>
+            <span>Lesson vocabulary</span>
           </span>
-          <span>Lesson vocabulary</span>
-        </span>
+        </div>
+
+        {requiredCount > 0 && (
+          <span
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold tabular-nums ${
+              interactedIds.length >= requiredCount
+                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                : 'bg-slate-100 text-slate-600 border border-slate-200'
+            }`}
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>
+              Practiced {Math.min(interactedIds.length, requiredCount)}/{requiredCount}
+            </span>
+          </span>
+        )}
       </div>
 
       {/* STORY DIALOGUE EXPLORER (Lesson 3) */}
@@ -328,12 +354,13 @@ export const ModelPatternModule: React.FC<ModelPatternModuleProps> = ({
                         {hideReplies && isReply && !revealedIds[line.id] && (
                           <button
                             type="button"
-                            onClick={() =>
+                            onClick={() => {
+                              onMarkInteracted?.(line.id);
                               setRevealedIds((prev) => ({
                                 ...prev,
                                 [line.id]: true,
-                              }))
-                            }
+                              }));
+                            }}
                             className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700 hover:border-[#D91B2B] hover:text-[#D91B2B] min-h-[38px]"
                           >
                             Reveal
@@ -354,12 +381,13 @@ export const ModelPatternModule: React.FC<ModelPatternModuleProps> = ({
                     {isHidden ? (
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          onMarkInteracted?.(line.id);
                           setRevealedIds((prev) => ({
                             ...prev,
                             [line.id]: true,
-                          }))
-                        }
+                          }));
+                        }}
                         className="w-full py-2.5 text-left text-sm sm:text-base font-bold text-slate-500 italic hover:text-slate-700"
                       >
                         Say the reply aloud, then tap to check...
