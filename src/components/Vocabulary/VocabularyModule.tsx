@@ -12,6 +12,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import { getLessonVocabulary } from '../../data/vocabulary/vocabularyCatalog';
+import { toSpokenText } from '../../data/patterns/patternCatalog';
 import { audioService } from '../../services/audioService/audioService';
 import { LessonNode, VocabularyItem } from '../../types/curriculum';
 import { VocabularyIllustration } from './VocabularyIllustration';
@@ -101,7 +102,9 @@ export const VocabularyModule: React.FC<VocabularyModuleProps> = ({
       onMarkVocabReviewed(item.id);
     }
 
-    const textToSpeak = kind === 'sentence' ? item.example : item.word;
+    const textToSpeak = toSpokenText(
+      kind === 'sentence' ? item.example : item.word
+    );
     const rate = kind === 'slow' ? 0.65 : 0.92;
 
     audioService.play({
@@ -145,9 +148,9 @@ export const VocabularyModule: React.FC<VocabularyModuleProps> = ({
     if (option.id === quizTarget.id) {
       onMarkVocabReviewed(quizTarget.id);
       setQuizCorrectCount((c) => c + 1);
-      audioService.play({ text: `Great job! ${quizTarget.word}` });
+      audioService.play({ text: `Great job! ${toSpokenText(quizTarget.word)}` });
     } else {
-      audioService.play({ text: quizTarget.word });
+      audioService.play({ text: toSpokenText(quizTarget.word) });
     }
   };
 
@@ -160,7 +163,7 @@ export const VocabularyModule: React.FC<VocabularyModuleProps> = ({
       setSelectedOptionId(null);
       const nextWord = items[nextIdx];
       if (nextWord) {
-        audioService.play({ text: nextWord.word });
+        audioService.play({ text: toSpokenText(nextWord.word) });
       }
     } else {
       setQuizDone(true);
@@ -175,7 +178,7 @@ export const VocabularyModule: React.FC<VocabularyModuleProps> = ({
     setQuizCorrectCount(0);
     setQuizDone(false);
     if (items[0]) {
-      audioService.play({ text: items[0].word });
+      audioService.play({ text: toSpokenText(items[0].word) });
     }
   };
 
@@ -243,7 +246,7 @@ export const VocabularyModule: React.FC<VocabularyModuleProps> = ({
                 setSelectedOptionId(null);
                 setQuizCorrectCount(0);
                 setQuizDone(false);
-                audioService.play({ text: items[0].word });
+                audioService.play({ text: toSpokenText(items[0].word) });
               }}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition-colors min-h-[42px] ${
                 viewMode === 'review'
