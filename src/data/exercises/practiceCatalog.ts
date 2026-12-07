@@ -16,6 +16,7 @@ export type PracticeExercise =
       instruction: string;
       prompt: string;
       audioText?: string;
+      isListeningTask?: boolean;
       visualItem?: VocabularyItem;
       correctOption: string;
       options: string[];
@@ -89,6 +90,87 @@ function scrambleWords(sentence: string): string[] {
   // Deterministic non-identity shuffle
   const shifted = [...parts.slice(1), parts[0]];
   return shifted;
+}
+
+function shuffleOptionsDeterministic(options: string[], seed: string): string[] {
+  if (options.length <= 1) return options;
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) % 997;
+  }
+  const copy = [...options].sort((a, b) => {
+    const scoreA = (a.charCodeAt(0) * 13 + a.length * 7 + hash) % 97;
+    const scoreB = (b.charCodeAt(0) * 13 + b.length * 7 + hash) % 97;
+    return scoreA - scoreB || a.localeCompare(b);
+  });
+  // Ensure the first element isn't always locked when hash collides
+  if (copy.every((v, idx) => v === options[idx]) && copy.length >= 2) {
+    return [...copy.slice(1), copy[0]];
+  }
+  return copy;
+}
+
+function withIndefiniteArticle(word: string): string {
+  const lower = word.toLowerCase();
+  return /^[aeiou]/.test(lower) ? `an ${word}` : `a ${word}`;
+}
+
+function formatTrueFalseStatement(item: VocabularyItem): string {
+  const w = item.word;
+  const cat = item.category;
+
+  if (cat.startsWith('Phonics:')) {
+    return `The phonics word is "${w}".`;
+  }
+  if (cat === 'Days of the Week') {
+    return `Today is ${w}.`;
+  }
+  if (cat === 'Feelings') {
+    return `He or she feels ${w}.`;
+  }
+  if (cat === 'Jobs') {
+    return `This person is ${withIndefiniteArticle(w)}.`;
+  }
+  if (cat === 'Places') {
+    return w === 'home' ? 'This place is home.' : `This place is a ${w}.`;
+  }
+  if (cat === 'Food') {
+    return ['eggs', 'french fries'].includes(w)
+      ? `These are ${w}.`
+      : `This is ${w}.`;
+  }
+  if (cat === 'Fruit') {
+    return `This is ${withIndefiniteArticle(w)}.`;
+  }
+  if (cat === 'Dairy Products' || cat === 'Subjects' || cat === 'Countries') {
+    if (cat === 'Subjects') return `This school subject is ${w}.`;
+    if (cat === 'Countries') return `This country is ${w}.`;
+    return `This is ${w}.`;
+  }
+  if (cat === 'Clothes') {
+    return ['pants', 'socks', 'shoes', 'shorts', 'sneakers', 'boots'].includes(w)
+      ? `These are ${w}.`
+      : `This is ${withIndefiniteArticle(w)}.`;
+  }
+  if (cat === 'Things at Home') {
+    return `This is ${withIndefiniteArticle(w)}.`;
+  }
+  if (cat === 'Rooms') {
+    return `This room is the ${w}.`;
+  }
+  if (cat === 'Numbers 0–100') {
+    return `The number is ${w}.`;
+  }
+  if (cat === 'Time') {
+    return `The time is ${w}.`;
+  }
+  if (cat === 'Meals') {
+    return `This meal is ${w}.`;
+  }
+  if (cat === 'Classes') {
+    return `This activity is ${w}.`;
+  }
+  return `This picture shows "${w}".`;
 }
 
 const CUSTOM_EXERCISES: Record<string, PracticeExercise[]> = {
@@ -372,6 +454,7 @@ const CUSTOM_EXERCISES: Record<string, PracticeExercise[]> = {
       instruction: 'Listen to the phone number and choose the match.',
       prompt: "What's your phone number?",
       audioText: "It's 829-3071.",
+      isListeningTask: true,
       correctOption: '829-3071',
       options: ['829-3071', '829-3701', '892-3071'],
     },
@@ -626,34 +709,40 @@ export function getLessonPracticeExercises(lesson: LessonNode): PracticeExercise
     if (lesson.conversation.length >= 2) {
       const promptLine = lesson.conversation[0];
       const replyLine = lesson.conversation[1];
+      const replyOptions = shuffleOptionsDeterministic(
+        [replyLine, 'Good-bye!', "I'm hungry."].filter(
+          (v, idx, arr) => arr.indexOf(v) === idx
+        ),
+        `${lesson.id}-reply`
+      );
       exercises.push({
         id: `${lesson.id}-reply`,
         type: 'multiple-choice',
         instruction: 'Choose the best reply in the story.',
         prompt: promptLine,
         audioText: promptLine,
+        isListeningTask: true,
         correctOption: replyLine,
-        options: [
-          replyLine,
-          'Good-bye!',
-          "I'm hungry.",
-        ].filter((v, idx, arr) => arr.indexOf(v) === idx),
+        options: replyOptions,
       });
     }
 
     if (lesson.functionalLanguage) {
+      const valOptions = shuffleOptionsDeterministic(
+        [
+          lesson.functionalLanguage,
+          lesson.functionalLanguage === 'Be kind.' ? 'Be late.' : 'Be kind.',
+          lesson.functionalLanguage === 'Be polite.' ? 'Be noisy.' : 'Be polite.',
+        ],
+        `${lesson.id}-val`
+      );
       exercises.push({
         id: `${lesson.id}-val`,
         type: 'multiple-choice',
         instruction: 'What is the lesson value in this story?',
         prompt: `Story: ${lesson.storyTitle}`,
-        audioText: lesson.functionalLanguage,
         correctOption: lesson.functionalLanguage,
-        options: [
-          lesson.functionalLanguage,
-          lesson.functionalLanguage === 'Be kind.' ? 'Be late.' : 'Be kind.',
-          lesson.functionalLanguage === 'Be polite.' ? 'Be noisy.' : 'Be polite.',
-        ],
+        options: valOptions,
       });
     }
   }
@@ -693,14 +782,14 @@ export function getLessonPracticeExercises(lesson: LessonNode): PracticeExercise
   if (vocab.length >= 2 && exercises.length < 5 && lesson.kind !== 'story') {
     const shown = vocab[1];
     const isTrueStatement = lesson.id.endsWith('l1') || lesson.id.endsWith('l4');
-    const statementWord = isTrueStatement ? shown.word : vocab[0].word;
+    const statementTarget = isTrueStatement ? shown : vocab[0];
     exercises.push({
       id: `${lesson.id}-tf`,
       type: 'true-false',
       instruction: 'Look at the picture. Is this sentence True or False?',
-      statement: `This is "${statementWord}".`,
+      statement: formatTrueFalseStatement(statementTarget),
       visualItem: shown,
-      isTrue: shown.word === statementWord,
+      isTrue: shown.word === statementTarget.word,
     });
   }
 
