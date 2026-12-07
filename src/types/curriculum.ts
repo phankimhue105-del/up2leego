@@ -62,13 +62,25 @@ export interface VocabularyItem {
   accentColor?: string;
 }
 
+export interface LessonEarnedRewards {
+  vocabularyPoints: number;
+  patternPoints: number;
+  practicePoints: number;
+  speakingPoints: number;
+  completionBonus: number;
+  stars: number;
+}
+
 export interface LessonProgressRecord {
   completed: boolean;
   visitedSteps: LessonStep[];
+  completedSteps?: LessonStep[];
   reviewedVocabIds?: string[];
+  patternInteractedIds?: string[];
   practiceScore?: number;
   practiceTotal?: number;
   speakingPracticedIds?: string[];
+  earnedRewards?: LessonEarnedRewards;
   stars: number;
   lastUpdated: string;
 }
